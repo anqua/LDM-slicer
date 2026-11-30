@@ -38,17 +38,11 @@ function collectWarnings(sliced, o, { spiral, multiIsland }) {
 }
 
 /**
- * Speeds: first layer, then bottom infill / normal, capped by the machine; stretched to meet the min layer time.
- * Bottom infill also carries its own flow multiplier (applied in gcode.js).
+ * Speeds: first layer, then normal (bottom and top fill included), capped by the machine; stretched to meet the min layer time.
  */
 function assignSpeeds(layers, o) {
-  const bottomFlow = (o.bottomFlow ?? 70) / 100;
   layers.forEach((l, i) => {
-    for (const p of l.paths) {
-      const s = i === 0 ? o.firstSpeed : p.type === 'bottom' ? (o.bottomSpeed ?? o.speed) : o.speed;
-      p.speed = Math.min(s, o.maxSpeed);
-      if (p.type === 'bottom') p.flow = bottomFlow;
-    }
+    for (const p of l.paths) p.speed = Math.min(i === 0 ? o.firstSpeed : o.speed, o.maxSpeed);
     if (o.minLayerTime > 0) {
       const t = l.paths.reduce((a, p) => a + pathLen(p.pts) / p.speed, 0);
       if (t > 0 && t < o.minLayerTime) for (const p of l.paths) p.speed = Math.max(2, p.speed * t / o.minLayerTime);

@@ -80,7 +80,7 @@ function buildHeader(o, meta, st) {
     `; Nozzle: ${o.nozzle} mm · line width ${o.lineW} mm · layer ${o.layerH} mm · first layer ${o.firstLayerH || o.layerH} mm`,
     `; Mode: ${o.mode === 'spiral' && o.printParts !== 'infill' ? 'spiral vase' : o.printParts === 'infill' ? 'layer by layer, infill only (no walls)' : `layer by layer, ${o.walls} wall(s)`} · bottom layers ${o.bottomLayers}`,
     meta.note ? `; ${meta.note}` : null,
-    `; Bottom infill: ${o.bottomPattern} · ${o.bottomAngle}° · spacing ${o.bottomSpacingX} × nozzle = ${f3(o.bottomSpacingX * o.nozzle)} mm · flow ${o.bottomFlow} % · ${o.bottomSpeed} mm/s`,
+    `; Bottom and top fill: ${o.bottomPattern} · ${o.bottomAngle}° · spacing ${o.bottomSpacingX} × nozzle = ${f3(o.bottomSpacingX * o.nozzle)} mm`,
     `; E: ${o.eMode === 'volumetric' ? 'volume (mm³)' : `virtual filament Ø${o.filDia} mm`} · flow ${o.flow} %`,
     `; Priming loops: ${o.skirtLoops} at ${o.skirtDist} mm · pre-fill ${o.preFill} mm`,
     `; Safe start: ${o.safeStartLen} mm at ${o.safeStartSpeed} mm/s · safe end: ${o.safeEndLen} mm at ${o.safeEndSpeed} mm/s to ${o.safeEndFlow} % flow`,

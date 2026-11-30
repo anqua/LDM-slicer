@@ -1,6 +1,6 @@
 // Fill patterns: straight scanlines (bottom, lines, grid), zig-zag between walls, and
 // triply periodic minimal surfaces (TPMS: gyroid, Schwarz D / P, Neovius, I-WP, F-RD, ...) cut at the layer height.
-import { offset, length } from './polygon.js';
+import { offset, length, simplify } from './polygon.js';
 
 const dist2 = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2;
 
@@ -143,9 +143,22 @@ export const TPMS = {
  */
 export function tpmsLines(polys, z, kind, cell, res) {
   const def = TPMS[kind], f = def.f, levels = def.levels ?? [0], k = 2 * Math.PI / cell, kz = k * z;
+  const grid = gridOf(polys, res, 0);
+  if (!grid) return [];
+  const { nx, ny, X, Y, inside } = grid;
+  const fv = new Float32Array(nx * ny);
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) fv[j * nx + i] = f(k * X(i), k * Y(j), kz);
+  const out = [];
+  for (const lv of levels) out.push(...trace(fv, grid, inside, lv));   // one cut per level
+  return out;
+}
+
+/** A square grid over polygons (`pad` extra nodes around them) with a mask of the nodes inside (even-odd). */
+function gridOf(polys, res, pad) {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const p of polys) for (const [x, y] of p) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
-  if (!isFinite(x0)) return [];
+  if (!isFinite(x0)) return null;
+  x0 -= pad * res; y0 -= pad * res; x1 += pad * res; y1 += pad * res;
   const nx = Math.ceil((x1 - x0) / res) + 1, ny = Math.ceil((y1 - y0) / res) + 1;
   const X = i => x0 + i * res, Y = j => y0 + j * res;
 
@@ -162,30 +175,29 @@ export function tpmsLines(polys, z, kind, cell, res) {
       for (let i = Math.max(0, Math.ceil((xs[q] - x0) / res)); i < nx && X(i) <= xs[q + 1]; i++) inside[j * nx + i] = 1;
   }
 
-  const fv = new Float32Array(nx * ny);
-  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) fv[j * nx + i] = f(k * X(i), k * Y(j), kz);
-  const out = [];
-  for (const lv of levels) out.push(...trace(lv ? fv.map(a => a - lv) : fv));   // one cut per level
-  return out;
+  return { nx, ny, X, Y, res, x0, y0, inside };
+}
 
-  /** Marching squares + chaining for the field v (zero crossings). */
-  function trace(v) {
+/**
+ * Marching squares + chaining: the lines where the field v crosses `lv`. `mask`: only cells with all four corners set,
+ * or null. `cells`: the lower-left node of each cell to look at, or null for the whole grid.
+ */
+function trace(v, { nx, ny, X, Y, res }, mask, lv = 0, cells = null) {
   // Edge ids: horizontal edge (i,j)-(i+1,j) = 2*(j*nx+i), vertical (i,j)-(i,j+1) = 2*(j*nx+i)+1.
   const pt = new Map();
   const edgePoint = id => {
     let p = pt.get(id);
     if (p) return p;
     const n = id >> 1, i = n % nx, j = (n - i) / nx, vert = id & 1;
-    const a = v[n], b = vert ? v[n + nx] : v[n + 1], t = a / (a - b);
+    const a = v[n] - lv, b = (vert ? v[n + nx] : v[n + 1]) - lv, t = a / (a - b);
     p = vert ? [X(i), Y(j) + t * res] : [X(i) + t * res, Y(j)];
     pt.set(id, p);
     return p;
   };
   const segs = [];
-  for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
-    const n = j * nx + i;
-    if (!(inside[n] && inside[n + 1] && inside[n + nx] && inside[n + nx + 1])) continue;
-    const a = v[n], b = v[n + 1], c = v[n + nx + 1], d = v[n + nx];        // corners counter-clockwise
+  const cell = n => {
+    if (mask && !(mask[n] && mask[n + 1] && mask[n + nx] && mask[n + nx + 1])) return;
+    const a = v[n] - lv, b = v[n + 1] - lv, c = v[n + nx + 1] - lv, d = v[n + nx] - lv;   // corners counter-clockwise
     const bottom = 2 * n, right = 2 * (n + 1) + 1, top = 2 * (n + nx), left = 2 * n + 1;
     const cross = [];
     if ((a > 0) !== (b > 0)) cross.push(bottom);
@@ -198,7 +210,9 @@ export function tpmsLines(polys, z, kind, cell, res) {
       if ((m > 0) === (a > 0)) segs.push([bottom, right], [top, left]);
       else segs.push([bottom, left], [top, right]);
     }
-  }
+  };
+  if (cells) for (const n of cells) cell(n);
+  else for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) cell(j * nx + i);
 
   // Chain segments sharing edge ids into polylines.
   const at = new Map();
@@ -224,5 +238,75 @@ export function tpmsLines(polys, z, kind, cell, res) {
     if (ids.length >= 3 || length(ids.map(edgePoint), false) > res * 2) lines.push(ids.map(edgePoint));
   }
   return lines;
-  }                                                                        // end trace()
+}
+
+// ---- Concentric fill ------------------------------------------------------------------------
+
+/** Distance from (x, y) to the segment s = [ax, ay, bx, by]. */
+function segDist(x, y, s) {
+  const dx = s[2] - s[0], dy = s[3] - s[1], L2 = dx * dx + dy * dy;
+  const t = L2 ? Math.max(0, Math.min(1, ((x - s[0]) * dx + (y - s[1]) * dy) / L2)) : 0;
+  return Math.hypot(x - s[0] - t * dx, y - s[1] - t * dy);
+}
+
+/** Distance to the nearest outline at every grid node: positive inside the material, negative outside. */
+function distanceField(polys, g) {
+  const { nx, ny, X, Y, res, x0, y0, inside } = g;
+  const dist = new Float32Array(nx * ny).fill(Infinity), near = new Int32Array(nx * ny).fill(-1), segs = [];
+  const take = (n, i, j, s) => { const d = segDist(X(i), Y(j), segs[s]); if (d < dist[n]) { dist[n] = d; near[n] = s; } };
+  // Exact values on the nodes next to each edge ...
+  for (const p of polys) for (let a = 0, b = p.length - 1; a < p.length; b = a++) {
+    const s = segs.push([p[b][0], p[b][1], p[a][0], p[a][1]]) - 1;
+    const i0 = Math.max(0, Math.floor((Math.min(p[a][0], p[b][0]) - x0) / res) - 1), i1 = Math.min(nx - 1, Math.ceil((Math.max(p[a][0], p[b][0]) - x0) / res) + 1);
+    const j0 = Math.max(0, Math.floor((Math.min(p[a][1], p[b][1]) - y0) / res) - 1), j1 = Math.min(ny - 1, Math.ceil((Math.max(p[a][1], p[b][1]) - y0) / res) + 1);
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) take(j * nx + i, i, j, s);
+  }
+  // ... then each node takes over the nearest edge of a neighbor where that is closer, in sweeps from both sides.
+  for (let pass = 0; pass < 2; pass++) for (const dir of [1, -1]) {
+    for (let jj = 0; jj < ny; jj++) {
+      const j = dir > 0 ? jj : ny - 1 - jj;
+      for (let ii = 0; ii < nx; ii++) {
+        const i = dir > 0 ? ii : nx - 1 - ii, n = j * nx + i;
+        for (const [di, dj] of [[-dir, 0], [-dir, -dir], [0, -dir], [dir, -dir]]) {
+          const a = i + di, b = j + dj;
+          if (a < 0 || a >= nx || b < 0 || b >= ny) continue;
+          const s = near[b * nx + a];
+          if (s >= 0 && s !== near[n]) take(n, i, j, s);
+        }
+      }
+    }
+  }
+  for (let n = 0; n < dist.length; n++) if (!inside[n]) dist[n] = -dist[n];
+  return dist;
+}
+
+/**
+ * Concentric fill of a region with holes: loops at the distances first, first + gap, ... from its outlines, until the
+ * middle is full. They follow any shape, split into several loops where the region narrows, and never cross.
+ * @returns  one list of closed polylines (first point repeated) per distance, from the outside in
+ */
+export function concentricLoops(polys, first, gap, lineW) {
+  const res = Math.min(0.6, Math.max(0.25, gap / 4)), grid = gridOf(polys, res, 2);
+  if (!grid) return [];
+  const dist = distanceField(polys, grid);
+  let deepest = 0;
+  for (const d of dist) if (d > deepest) deepest = d;
+  const levels = [];
+  for (let d = first; d < deepest - res / 2 && levels.length < 1000; d += gap) levels.push(d);
+  // A last loop where the middle (or a part thinner than the spacing) would stay open.
+  const last = levels.at(-1) ?? first - gap, middle = Math.max(deepest - lineW * 0.4, last + gap * 0.35, deepest * 0.5);
+  if (deepest - last > lineW * 0.6 && middle < deepest - res / 2) levels.push(middle);
+  // One pass over the cells to note which loops cross each of them, then each loop only visits its own cells.
+  const { nx, ny } = grid, cells = levels.map(() => []);
+  for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
+    const n = j * nx + i, a = dist[n], b = dist[n + 1], c = dist[n + nx], d = dist[n + nx + 1];
+    const lo = Math.min(a, b, c, d), hi = Math.max(a, b, c, d);
+    if (hi <= first) continue;
+    for (let k = Math.max(0, Math.floor((lo - first) / gap)); k < levels.length && levels[k] <= hi; k++) if (levels[k] >= lo) cells[k].push(n);
+    const k = levels.length - 1;                  // the middle loop is not on the regular spacing: check it on its own
+    if (k >= 0 && levels[k] >= lo && levels[k] <= hi && cells[k].at(-1) !== n) cells[k].push(n);
+  }
+  return levels.map((d, k) => trace(dist, grid, null, d, cells[k])
+    .filter(l => length(l, false) > lineW * 2)
+    .map(l => { const r = simplify(l.slice(0, -1), 0.05); return [...r, r[0]]; }));   // a loop: simplified as a ring
 }

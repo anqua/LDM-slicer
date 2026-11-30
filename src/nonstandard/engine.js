@@ -56,14 +56,8 @@ function addBase(out, pos, layers, rings, bottomN, o, flat, warnings) {
 
 /** Speeds of the wall paths (first layer, normal; capped by the machine). The base already has its own. */
 function assignSpeeds(out, o) {
-  const bottomFlow = (o.bottomFlow ?? 70) / 100;
   out.forEach((l, i) => {
-    for (const p of l.paths) {
-      if (p.speed != null) continue;
-      const sp = i === 0 ? o.firstSpeed : p.type === 'bottom' ? (o.bottomSpeed ?? o.speed) : o.speed;
-      p.speed = Math.min(sp, o.maxSpeed);
-      if (p.type === 'bottom') p.flow = bottomFlow;
-    }
+    for (const p of l.paths) if (p.speed == null) p.speed = Math.min(i === 0 ? o.firstSpeed : o.speed, o.maxSpeed);
   });
 }
 

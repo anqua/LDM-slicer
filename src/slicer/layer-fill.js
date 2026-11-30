@@ -3,104 +3,116 @@
 //   c = { bounds: [outer loop, ...hole loops] of one part, o: settings, wEff: walls printed inside the outline,
 //         inset: distance from the outline where the fill region starts, z, layerIdx, sink, rng }
 //   sink.add(type, lines) adds paths at the layer's height and moves the head; sink.pos is where the head is.
-import { area, contains, offset, startAt, nearestIndex, simplifyLine } from './polygon.js';
-import { fillLines, orderLines, zigzag, tpmsLines, TPMS } from './infill.js';
+import { area, offset, startAt, nearestIndex, simplifyLine } from './polygon.js';
+import { fillLines, orderLines, zigzag, tpmsLines, concentricLoops, TPMS } from './infill.js';
 import { seamLoop } from './seam.js';
-
-/** True when a closed polygon's edges cross each other (non-adjacent edges only). */
-function selfIntersects(p) {
-  const n = p.length;
-  const cross = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
-  for (let i = 0; i < n; i++) {
-    const a = p[i], b = p[(i + 1) % n];
-    const x0 = Math.min(a[0], b[0]), x1 = Math.max(a[0], b[0]), y0 = Math.min(a[1], b[1]), y1 = Math.max(a[1], b[1]);
-    for (let j = i + 2; j < n; j++) {
-      if (i === 0 && j === n - 1) continue;                     // edges sharing the closing vertex
-      const c = p[j], d = p[(j + 1) % n];
-      if (Math.max(c[0], d[0]) < x0 || Math.min(c[0], d[0]) > x1 || Math.max(c[1], d[1]) < y0 || Math.min(c[1], d[1]) > y1) continue;
-      if (cross(a, b, c) * cross(a, b, d) < 0 && cross(c, d, a) * cross(c, d, b) < 0) return true;
-    }
-  }
-  return false;
-}
 
 /** The loops of a part moved inward by d (those that vanish are dropped). */
 const clipOf = (bounds, d) => bounds.map(b => offset(b, d)).filter(Boolean);
 const usable = clip => clip.length && clip.some(p => area(p) > 0);
 
-/** The solid base of a bottom layer: its own pattern, angle and spacing (Bottom layers settings). */
-export function bottomFill(c) {
-  const { bounds, o, wEff, inset, layerIdx, sink } = c;
-  const gap = Math.max(o.lineW * 0.5, (o.bottomSpacingX ?? 2.4) * o.nozzle);   // spacing = factor × nozzle
-  const joinDist = Math.max(o.lineW * 2.5, gap * 1.2);
-  if (o.bottomPattern === 'concentric') {
-    // Rings parallel to the outline (and around holes), from the innermost wall inward. Offsets of concave shapes start
-    // to cross themselves near the middle: stop there and fill the rest with lines.
-    const rings = [], pos = sink.pos, outer = bounds[0];
-    let d = o.lineW * Math.max(0.5, wEff - 0.5) + gap, lastOk = o.lineW * Math.max(0.5, wEff - 0.5);
-    for (let k = 0; k < 500; k++, d += gap) {
-      const ol = offset(outer, d);
-      const loops = bounds.map(b => offset(b, d)).filter(l => l && Math.abs(area(l)) > gap * gap);
-      // Rings around holes grow as the outer ring shrinks: stop when one reaches the outer ring.
-      const holesOut = ol && bounds.slice(1).some(b => { const h = offset(b, d); return h && h.some(v => !contains(ol, v)); });
-      if (!loops.length || !ol || holesOut || loops.some(selfIntersects)) break;
-      for (const l of loops) {
-        const r = pos ? startAt(l, nearestIndex(l, pos[0], pos[1])) : l;
-        rings.push([...r, r[0]]);
-      }
-      lastOk = d;
-    }
-    sink.add('bottom', orderLines(rings, sink.pos, o.lineW * 1.5));
-    const core = clipOf(bounds, lastOk + gap * 0.85);
-    if (usable(core)) sink.add('bottom', orderLines(fillLines(core, o.bottomAngle, gap), sink.pos, joinDist));
-  } else {
-    const clip = clipOf(bounds, inset);
-    if (usable(clip)) {
-      const a = o.bottomAngle + (o.bottomPattern === 'lines' && layerIdx % 2 ? 90 : 0);
-      const segs = fillLines(clip, a, gap);
-      if (o.bottomPattern === 'grid') segs.push(...fillLines(clip, a + 90, gap));
-      sink.add('bottom', orderLines(segs, sink.pos, joinDist));
-    }
-  }
-}
+/** Distance between the lines of the solid layers (bottom and top): a multiple of the nozzle diameter. */
+const solidGap = o => Math.max(o.lineW * 0.5, (o.bottomSpacingX ?? 1) * o.nozzle);
 
 /**
- * The top skin: solid lines (Bottom layers pattern settings) wherever the model does not continue above this layer.
- * `covered(x, y)` is true where material continues above; lines are cut there, so a lid or a step gets skin only on its open part.
+ * Concentric solid fill: loops parallel to the outline (and around holes) all the way to the middle, from the innermost
+ * wall inward. Ordered ring by ring, each loop starting at the point nearest to where the one before ended.
  */
-export function topSkinFill(c, covered) {
-  const { bounds, o, inset, layerIdx, sink } = c;
+function concentric(c, gap) {
+  const { bounds, o, wEff, sink } = c;
+  // The first loop: one spacing inside the centre of the innermost wall, or, with no walls, along the outline itself.
+  const first = wEff ? o.lineW * (wEff - 0.5) + gap : o.lineW * 0.5;
+  const out = [];
+  let pos = sink.pos;
+  for (const ring of concentricLoops(bounds, first, gap, o.lineW)) {
+    const todo = ring.map(l => l.slice(0, -1)).filter(l => l.length > 2);
+    while (todo.length) {
+      let best = 0, at = 0, bd = Infinity;
+      if (pos) todo.forEach((l, i) => {
+        const k = nearestIndex(l, pos[0], pos[1]), d = Math.hypot(l[k][0] - pos[0], l[k][1] - pos[1]);
+        if (d < bd) { bd = d; best = i; at = k; }
+      });
+      const [l] = todo.splice(best, 1), r = startAt(l, at);
+      out.push([...r, r[0]]);
+      pos = r[0];
+    }
+  }
+  return out;
+}
+
+/** Joins each path to the one before with a printed connector when they are close, keeping the order. */
+function chain(lines, joinDist) {
+  const out = [];
+  for (const l of lines) {
+    const prev = out.at(-1);
+    if (prev && Math.hypot(l[0][0] - prev.at(-1)[0], l[0][1] - prev.at(-1)[1]) <= joinDist) prev.push(...l);
+    else out.push([...l]);
+  }
+  return out;
+}
+
+/** Straight solid fill (lines or grid) of the region inside the walls. */
+function straight(c, gap) {
+  const { bounds, o, inset, layerIdx } = c;
   const clip = clipOf(bounds, inset);
-  if (!usable(clip)) return;
-  const gap = Math.max(o.lineW * 0.5, (o.bottomSpacingX ?? 2.4) * o.nozzle), step = Math.max(0.4, o.lineW * 0.4);
+  if (!usable(clip)) return [];
   const a = o.bottomAngle + (o.bottomPattern === 'lines' && layerIdx % 2 ? 90 : 0);
   const segs = fillLines(clip, a, gap);
   if (o.bottomPattern === 'grid') segs.push(...fillLines(clip, a + 90, gap));
-  // Most layers are covered everywhere: look at a coarse set of points first (a 3 mm step along every 2nd line) and stop early.
-  const coarse = 3;
-  const anyOpen = segs.some(([p, q], s) => {
-    if (s % 2 && s !== segs.length - 1) return false;
-    const n = Math.max(1, Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / coarse));
-    for (let k = 0; k <= n; k++) if (!covered(p[0] + (q[0] - p[0]) * k / n, p[1] + (q[1] - p[1]) * k / n)) return true;
-    return false;
-  });
-  if (!anyOpen) return;
-  const out = [];
-  for (const [p, q] of segs) {
-    const n = Math.max(1, Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / step));
-    const at = k => [p[0] + (q[0] - p[0]) * k / n, p[1] + (q[1] - p[1]) * k / n];
-    let from = null;
-    for (let k = 0; k <= n; k++) {
-      const pt = at(k), open = !covered(pt[0], pt[1]);
-      if (open && from == null) from = pt;
-      if (from && (!open || k === n)) {
-        const e = open ? pt : at(k - 1);
-        if (Math.hypot(e[0] - from[0], e[1] - from[1]) > o.lineW) out.push([from, e]);
-        from = null;
-      }
-    }
+  return segs;
+}
+
+/** The solid base of a bottom layer: its own pattern, angle and spacing (Top and bottom layers settings). */
+export function bottomFill(c) {
+  const { o, sink } = c;
+  const gap = solidGap(o), joinDist = Math.max(o.lineW * 2.5, gap * 1.2);
+  if (o.bottomPattern === 'concentric') {
+    sink.add('bottom', chain(concentric(c, gap), gap * 1.6));
+  } else {
+    sink.add('bottom', orderLines(straight(c, gap), sink.pos, joinDist));
   }
-  sink.add('bottom', orderLines(out, sink.pos, Math.max(o.lineW * 2.5, gap * 1.2)));
+}
+
+/** Points every `step` mm or less along a polyline, its own vertices included. */
+function densify(line, step) {
+  const out = [line[0]];
+  for (let i = 1; i < line.length; i++) {
+    const p = line[i - 1], q = line[i], n = Math.max(1, Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / step));
+    for (let k = 1; k <= n; k++) out.push([p[0] + (q[0] - p[0]) * k / n, p[1] + (q[1] - p[1]) * k / n]);
+  }
+  return out;
+}
+
+/** The stretches of a polyline that nothing covers; stretches shorter than `minLen` are dropped. */
+function openRuns(line, covered, step, minLen) {
+  const runs = [];
+  let run = [], len = 0;
+  const flush = () => { if (run.length > 1 && len > minLen) runs.push(run); run = []; len = 0; };
+  for (const p of densify(line, step)) {
+    if (covered(p[0], p[1])) { flush(); continue; }
+    if (run.length) len += Math.hypot(p[0] - run.at(-1)[0], p[1] - run.at(-1)[1]);
+    run.push(p);
+  }
+  flush();
+  return runs;
+}
+
+/**
+ * The top skin: solid fill (the pattern and spacing of the bottom layers) wherever the model does not continue above.
+ * `covered(x, y)` is true where material continues above; paths are cut there, so a lid or a step gets skin only on its open part.
+ */
+export function topSkinFill(c, covered) {
+  const { o, sink } = c;
+  const gap = solidGap(o), step = Math.max(0.4, o.lineW * 0.4);
+  // Most layers are covered everywhere: look at a coarse set of points first (a 3 mm step along every 2nd scanline, quick
+  // to make whatever the pattern) and stop early.
+  const probe = straight(c, gap);
+  const anyOpen = probe.some((line, i) => (i % 2 === 0 || i === probe.length - 1)
+    && densify(line, 3).some(([x, y]) => !covered(x, y)));
+  if (!anyOpen) return;
+  const ring = o.bottomPattern === 'concentric';
+  const out = (ring ? concentric(c, gap) : probe).flatMap(line => openRuns(line, covered, step, o.lineW));
+  sink.add('bottom', ring ? chain(out, gap * 1.6) : orderLines(out, sink.pos, Math.max(o.lineW * 2.5, gap * 1.2)));
 }
 
 /** The infill of a layer above the base, by pattern: zig-zag between the walls, lines, grid, or a minimal surface. */
