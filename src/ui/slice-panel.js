@@ -21,6 +21,7 @@ function bindSwitch(btn, initial, onToggle) {
 /**
  * @param actions {
  *   exportGcode(), setShowModel(v), setShowTravel(v),
+ *   json, setJson(v)           the + JSON switch next to Export G-code
  *   viewMode, setViewMode(v)   the Toolpath / Material switch (initial value and change)
  *   exact, setExact(v)         the Exact G-code switch
  *   scrubLayer(n)    jump to the end of layer n (1-based), pausing playback
@@ -36,6 +37,7 @@ export function initSlicePanel(actions) {
 
   const npBtn = $('sliceNP');
   exportBtn.addEventListener('click', actions.exportGcode);
+  bindSwitch($('exportJson'), !!actions.json, actions.setJson);
   const modelSw = bindSwitch($('showModel'), false, actions.setShowModel);
   bindSwitch($('showTravel'), false, actions.setShowTravel);
   bindSwitch($('showExact'), !!actions.exact, actions.setExact);

@@ -2,6 +2,7 @@
 // All writes that should reach the UI/scene go through update(patch).
 import { SCHEMA } from './schema.js';
 import { PRINTERS, DEFAULT_PRINTER } from './printers.js';
+import { downloadFile } from './download.js';
 
 // Key kept from the first version so existing saved settings survive renames.
 export const STORE_KEY = 'claySlicer.settings.v1';
@@ -11,7 +12,7 @@ const defaults = {};
 for (const group of Object.values(SCHEMA)) for (const f of group) if (f.k) defaults[f.k] = f.def;
 Object.assign(defaults, PRINTERS[DEFAULT_PRINTER].values, { printerPreset: DEFAULT_PRINTER });
 // View preferences. `printerVisible` replaces `showPrinter`, which was force-saved as false on every load.
-Object.assign(defaults, { printerVisible: true, gcodeExact: false, viewMode: "lines", zones: [], sliceKind: "standard" });   // sliceKind: which kind of slice the Slice menu shows as chosen
+Object.assign(defaults, { printerVisible: true, gcodeExact: false, viewMode: "lines", exportJson: false, zones: [], sliceKind: "standard" });   // sliceKind: which kind of slice the Slice menu shows as chosen
 /** The default settings (schema + default printer), untouched by what the user saved. Tests and Reset use it. */
 export const DEFAULTS = Object.freeze(structuredClone({ ...defaults }));
 
@@ -87,17 +88,14 @@ export function onChange(fn) {
 }
 
 export function exportSettings() {
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([JSON.stringify(S, null, 2)], { type: 'application/json' }));
-  a.download = (S.printerName || 'clay-printer').replace(/[^\w-]+/g, '_') + '.json';
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  downloadFile((S.printerName || 'clay-printer').replace(/[^\w-]+/g, '_') + '.json', JSON.stringify(S, null, 2), 'application/json');
 }
 
-/** Merge settings from a JSON file. Throws on invalid JSON. */
+/** Merge settings from a JSON file: exported settings, or the JSON saved with a G-code. Throws on invalid JSON. */
 export async function importSettings(file) {
   const data = JSON.parse(await file.text());
   if (typeof data !== 'object' || data === null) throw new Error('not an object');
+  delete data.job;                                         // describes one print (app/slicing.js), not a setting
   Object.assign(S, data);
   save();
 }

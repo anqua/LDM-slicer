@@ -59,3 +59,5 @@ See [ARCHITECTURE.md](ARCHITECTURE.md): the folders, how data flows, and where t
   - *Safe end*: the last mm of every path slowed down with the flow easing off, so ends don't lift.
 
 The G-code uses relative extrusion (M83). It starts with a header giving estimated time, clay volume and path length.
+
+**JSON with the G-code:** switch on *+ JSON* next to *Export G-code* to also save a `.json` file of the same name: the settings the slice was made with, and under `job` the model name and height, slice kind, time, clay (ml and g), path lengths, layers and warnings. *Import settings* (Printer tab) reads it back. Model rotation is not stored. The browser may ask once to allow multiple downloads.

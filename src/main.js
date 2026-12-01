@@ -63,6 +63,7 @@ let playback = null, slicing = null, zonesUi = null, gcodeView = null;    // cre
 
 const panel = initSlicePanel({
   exportGcode: () => slicing.download(),
+  json: S.exportJson, setJson: v => { S.exportJson = v; save(); },   // an export preference: the slice stays
   setShowModel: v => model.setVisible(v),
   setShowTravel: v => toolpath.setShowTravel(v),
   viewMode: S.viewMode, setViewMode: v => slicing.setViewMode(v),
