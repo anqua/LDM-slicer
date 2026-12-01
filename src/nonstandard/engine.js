@@ -7,8 +7,8 @@
 //  4. Report   (report.js)   travel lift, warnings, the header line
 //  Curved layers (field.js) warp the mesh first, so that step 1 measures the part in "layer space".
 //
-// The base (priming loops and bottom layers) is not made here: it is the standard slicer's, flat and identical to a
-// standard slice. The styles start above it.
+// The base (priming loops and bottom layers) is not made here: it is the standard slicer's, flat, with its seams at
+// the Seam angle. The styles start above it.
 import { makeWarp, warpMesh } from './field.js';
 import { sliceMesh } from '../slicer/slice.js';        // the base only: the standard slicer's contours and bottom layers
 import { buildToolpaths } from '../slicer/paths.js';
@@ -45,7 +45,7 @@ function prepareCurved(pos, zones, pOf, zonesMode, rmax, top) {
 function addBase(out, pos, layers, rings, bottomN, o, flat, warnings) {
   if (bottomN) {
     const base = sliceMesh(pos, layers.slice(0, bottomN).map(({ z, h }) => ({ z, h })), Math.max(0.02, o.lineW * 0.03));
-    const std = buildToolpaths(base, { ...o, mode: 'layered', infill: 'none', printParts: 'all' });
+    const std = buildToolpaths(base, { ...o, mode: 'layered', infill: 'none', printParts: 'all', seam: 'angle' });   // the base's seams line up with the helix: Seam angle
     std.layers.forEach((l, i) => out[i].paths.push(...l.paths));
     warnings.push(...std.warnings);
   } else {
