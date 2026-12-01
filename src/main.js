@@ -32,6 +32,7 @@ const bed = createBed(scene);
 const model = createModel(scene);
 const printer = createPrinterModel(scene);
 const toolpath = createToolpathView(scene);
+toolpath.setShowTravel(S.showTravel);
 
 /** Frame the bed, or the model if one is loaded, or the whole printer when it is shown. */
 function frameView(view = 'iso') {
@@ -65,7 +66,7 @@ const panel = initSlicePanel({
   exportGcode: () => slicing.download(),
   json: S.exportJson, setJson: v => { S.exportJson = v; save(); },   // an export preference: the slice stays
   setShowModel: v => model.setVisible(v),
-  setShowTravel: v => toolpath.setShowTravel(v),
+  travel: S.showTravel, setShowTravel: v => { S.showTravel = v; save(); toolpath.setShowTravel(v); },
   viewMode: S.viewMode, setViewMode: v => slicing.setViewMode(v),
   exact: S.gcodeExact, setExact: v => slicing.setExact(v),
   scrubLayer: n => playback.scrub(n),

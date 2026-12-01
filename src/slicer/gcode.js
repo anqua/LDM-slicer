@@ -179,8 +179,11 @@ export function toGcode(tp, o, meta = {}) {
 
   const head = buildHeader(o, meta, st);
 
-  // The print ends with the head at its highest point (Max height Z), clear of the part, before the end G-code.
-  const park = ['; --- park: head to max Z ---', 'G90', `G0 Z${f3(o.bedZ)} F${travelF}`];
+  // The print ends with the head all the way up, whatever the end G-code says: first straight up to Max height Z, clear
+  // of the part, then home, which takes a delta to its top endstops even if that is higher than the setting.
+  // (GRBL reads G28 as "go to a stored position", so it gets the lift only.)
+  const park = ['; --- park: head all the way up ---', 'G90', `G0 Z${f3(o.bedZ)} F${travelF}`,
+    ...(o.flavor === 'grbl' ? [] : ['G28 ; home: up to the top endstops'])];
   const tail = [...park, '; --- end G-code ---', o.endG, ''];
   return { text: [...head, ...body, ...tail].join('\n'), stats: st };
 }

@@ -40,7 +40,7 @@ export const SCHEMA = {
       def: 'G21 ; millimeters\nG90 ; absolute XYZ\nM83 ; relative E\nG28 ; home all\nG92 E0' },
     { k: 'endG', label: 'End G-code', type: 'area',
       def: 'M84 ; motors off',
-      help: 'Runs after the head has been sent to the max height (Z), which the slicer always does at the end of the print.' },
+      help: 'Runs after the head has gone all the way up (lift to Max height Z, then G28 home), which the slicer always does at the end of the print.' },
   ],
   paths: [
     { h: 'Layers' },

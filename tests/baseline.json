@@ -1,12 +1,12 @@
 {
-  "standard layered": { "hash": "2ff6b9bd", "lines": 26637, "warnings": 0 },
-  "standard 2 walls gyroid": { "hash": "bf49f876", "lines": 115887, "warnings": 0 },
-  "standard zigzag": { "hash": "91f415b3", "lines": 46227, "warnings": 0 },
-  "standard concentric base": { "hash": "cf6199ca", "lines": 35735, "warnings": 0 },
-  "standard spiral": { "hash": "e6b0c537", "lines": 35657, "warnings": 0 },
-  "standard infill only": { "hash": "02386f19", "lines": 64930, "warnings": 0 },
-  "non-standard curved": { "hash": "a4328112", "lines": 56446, "warnings": 0 },
-  "non-standard ruffle": { "hash": "f424852d", "lines": 73439, "warnings": 1 },
-  "non-standard loops": { "hash": "3d2a29f9", "lines": 157610, "warnings": 0 },
-  "non-standard zones": { "hash": "ccec29cb", "lines": 74516, "warnings": 0 }
+  "standard layered": { "hash": "10262699", "lines": 26638, "warnings": 0 },
+  "standard 2 walls gyroid": { "hash": "95afe69c", "lines": 115888, "warnings": 0 },
+  "standard zigzag": { "hash": "79d44d57", "lines": 46228, "warnings": 0 },
+  "standard concentric base": { "hash": "ebef5870", "lines": 35736, "warnings": 0 },
+  "standard spiral": { "hash": "135abc9b", "lines": 35658, "warnings": 0 },
+  "standard infill only": { "hash": "afee5a85", "lines": 64931, "warnings": 0 },
+  "non-standard curved": { "hash": "128a1c68", "lines": 56447, "warnings": 0 },
+  "non-standard ruffle": { "hash": "efbd5a29", "lines": 73440, "warnings": 1 },
+  "non-standard loops": { "hash": "577d9925", "lines": 157611, "warnings": 0 },
+  "non-standard zones": { "hash": "8bd5235f", "lines": 74517, "warnings": 0 }
 }

@@ -2,6 +2,7 @@
 import { S, save } from '../core/settings.js';
 import { downloadFile } from '../core/download.js';
 import { sliceModel } from '../pipeline.js';
+import { readGcode } from '../viewer/gcode-moves.js';
 import { setNpSection } from '../ui/form.js';
 
 /**
@@ -36,7 +37,8 @@ export function createSlicing({ model, toolpath, panel, playback }) {
         showPaths();
         setNpSection(nonStandard);
         model.setVisible(false);
-        panel.show(result.tp, result.gcode.stats, S, toolpath.duration);
+        const { end } = readGcode(result.gcode.text, { home: [0, 0, S.bedZ] }).stats;   // read back from the file itself
+        panel.show(result.tp, result.gcode.stats, S, toolpath.duration, end);
         playback.show(toolpath.duration);
       } catch (e) {
         console.error(e); setNpSection(false);

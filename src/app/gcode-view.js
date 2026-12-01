@@ -33,15 +33,16 @@ export function createGcodeView({ model, toolpath, panel, playback, slicing, fra
     if (rad > S.bedX / 2 + 1) warnings.push(`The file prints up to ${rad.toFixed(0)} mm from the bed center, past the bed edge (${(S.bedX / 2).toFixed(0)} mm).`
       + (origin === 'center' ? ' If the file uses a corner origin, set Origin to "Bed corner" in the Model tab.' : ''));
     if (zMax > S.bedZ + 0.01) warnings.push(`The file prints up to Z ${zMax.toFixed(0)} mm, above the max height (${S.bedZ} mm).`);
-    return { moves, warnings };
+    const e = r.stats.end, end = e && [e[0] + d, e[1] + d, e[2]];
+    return { moves, warnings, end };
   }
 
   function display(t) {
-    const { moves, warnings } = placed();
+    const { moves, warnings, end } = placed();
     playback.setPlaying(false);
     toolpath.setMode(S.viewMode);
     toolpath.setMoves(moves, r.layers.length, { lineW: S.lineW, nozzle: S.nozzle }, r.hasTypes ? 'type' : 'speed');
-    panel.showGcode(r, { name: file.name, hasModel: model.loaded, bySpeed: !r.hasTypes, warnings, density: S.clayDensity, onClose: close });
+    panel.showGcode(r, { name: file.name, hasModel: model.loaded, bySpeed: !r.hasTypes, warnings, end, bedZ: S.bedZ, density: S.clayDensity, onClose: close });
     model.setVisible(false);
     playback.show(t == null ? toolpath.duration : t * toolpath.duration);
     renderBox();

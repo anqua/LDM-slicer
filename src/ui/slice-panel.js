@@ -10,6 +10,14 @@ const clock = sec => {
   return [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60].map(v => String(v).padStart(2, '0')).join(':');
 };
 
+/** Where the G-code leaves the head, in the summary card; a warning when that is not all the way up. */
+function headEndLine(end, bedZ) {
+  if (!end) return '';
+  const [x, y, z] = end.map(v => +v.toFixed(1));
+  const text = `Head ends at X ${x} · Y ${y} · Z ${z} mm`;
+  return z < bedZ - 0.5 ? `<br><span class="warn">${text}: not all the way up (max height ${bedZ} mm).</span>` : `<br>${text} (top)`;
+}
+
 function bindSwitch(btn, initial, onToggle) {
   const set = v => { btn.classList.toggle('on', v); btn.setAttribute('aria-checked', String(v)); };
   let v = initial;
@@ -20,7 +28,8 @@ function bindSwitch(btn, initial, onToggle) {
 
 /**
  * @param actions {
- *   exportGcode(), setShowModel(v), setShowTravel(v),
+ *   exportGcode(), setShowModel(v),
+ *   travel, setShowTravel(v)   the Travel switch (initial value and change)
  *   json, setJson(v)           the + JSON switch next to Export G-code
  *   viewMode, setViewMode(v)   the Toolpath / Material switch (initial value and change)
  *   exact, setExact(v)         the Exact G-code switch
@@ -39,7 +48,7 @@ export function initSlicePanel(actions) {
   exportBtn.addEventListener('click', actions.exportGcode);
   bindSwitch($('exportJson'), !!actions.json, actions.setJson);
   const modelSw = bindSwitch($('showModel'), false, actions.setShowModel);
-  bindSwitch($('showTravel'), false, actions.setShowTravel);
+  bindSwitch($('showTravel'), !!actions.travel, actions.setShowTravel);
   bindSwitch($('showExact'), !!actions.exact, actions.setExact);
   const viewBtns = document.querySelectorAll('[data-view]');
   const markView = v => viewBtns.forEach(b => b.classList.toggle('on', b.dataset.view === v));
@@ -82,8 +91,8 @@ export function initSlicePanel(actions) {
     setTotal(d) { total = d; },
     get speed() { return +speed.value; },
 
-    /** Show a finished slice. `duration`: simulated print time in s. */
-    show(tp, stats, o, duration) {
+    /** Show a finished slice. `duration`: simulated print time in s. `end`: where its G-code leaves the head. */
+    show(tp, stats, o, duration, end) {
       layers = tp.layers;
       total = duration;
       slider.max = layers.length;
@@ -96,6 +105,7 @@ export function initSlicePanel(actions) {
         + `Clay ≈ ${(stats.volume / 1000).toFixed(0)} ml · ${(stats.volume / 1000 * o.clayDensity).toFixed(0)} g`
         + (over ? ` · <span class="warn">more than the ${o.reservoir} ml tank</span>` : '')
         + ` · path ${(stats.extrudeLen / 1000).toFixed(1)} m`
+        + headEndLine(end, o.bedZ)
         + tp.warnings.map(w => `<br><span class="warn">${w}</span>`).join('');
       info.hidden = false;
       this.progress(duration, layers.length - 1);
@@ -107,7 +117,7 @@ export function initSlicePanel(actions) {
      * @param r     result of readGcode(): layers, stats, warnings
      * @param opts  { name, onClose, hasModel: an STL is loaded (its Model switch stays), bySpeed: colors are speeds }
      */
-    showGcode(r, { name, onClose, hasModel, bySpeed, warnings = r.warnings, density = 1.9 }) {
+    showGcode(r, { name, onClose, hasModel, bySpeed, warnings = r.warnings, density = 1.9, end, bedZ }) {
       layers = r.layers;
       total = r.stats.time;
       slider.max = Math.max(1, layers.length);
@@ -115,7 +125,7 @@ export function initSlicePanel(actions) {
       $('showModel').hidden = !hasModel;
       $('showExact').hidden = true;                    // a G-code file is always shown exactly
       legend.innerHTML = bySpeed
-        ? `<i style="background:linear-gradient(90deg,#4aa3ff,#ff8c42);width:48px"></i>Speed ${r.stats.vMin.toFixed(0)}–${r.stats.vMax.toFixed(0)} mm/s (slow to fast)`
+        ? `<i style="background:linear-gradient(90deg,#4aa3ff,#ff8c42);width:48px"></i>Speed ${r.stats.vMin.toFixed(0)}–${r.stats.vMax.toFixed(0)} mm/s (slow to fast) <i style="background:var(--path-travel)"></i>Travel`
         : legendHTML;
       bar.hidden = false;
       exportBtn.disabled = true;
@@ -123,6 +133,7 @@ export function initSlicePanel(actions) {
       const st = r.stats;
       info.innerHTML = `<b>${name.replace(/</g, '&lt;')}</b> · ${st.layers} layers · ${hms(st.time)}<br>`
         + `Clay ≈ ${(st.volume / 1000).toFixed(0)} ml · ${(st.volume / 1000 * density).toFixed(0)} g · path ${(st.extrudeLen / 1000).toFixed(1)} m`
+        + headEndLine(end, bedZ)
         + warnings.map(w => `<br><span class="warn">${w}</span>`).join('')
         + `<br><button class="btn" id="closeGcode" style="margin-top:6px">Close G-code</button>`;
       info.hidden = false;

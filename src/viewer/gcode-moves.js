@@ -29,7 +29,8 @@ const WORD = /([XYZEFIJRP])\s*(-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?)/gi;
  * @param text  the G-code
  * @param opts  { home: [x, y, z] the nozzle is moved to by G28 (a delta homes at the top, in the middle),
  *               filDia, eMode: how E is read ('filament' = virtual filament length, 'volumetric' = mm³) }
- * @returns { moves, layers: [{ z, zMin, zMax }], stats, header: [comment lines], slicer, warnings, hasTypes, hasLayerMarks }
+ * @returns { moves, layers: [{ z, zMin, zMax }], stats (with end: the head's last position), header: [comment lines],
+ *            slicer, warnings, hasTypes, hasLayerMarks }
  */
 export function readGcode(text, { home = [0, 0, 0], filDia = 1.75, eMode = 'filament' } = {}) {
   const moves = [], header = [], warnings = [];
@@ -67,7 +68,16 @@ export function readGcode(text, { home = [0, 0, 0], filDia = 1.75, eMode = 'fila
     if (cmd === 'M83') { absE = false; continue; }
     if (cmd === 'G20') { scale = 25.4; continue; }
     if (cmd === 'G21') { scale = 1; continue; }
-    if (cmd === 'G28') { pos = [...home]; continue; }
+    if (cmd === 'G28') {                                     // home: all axes, or the ones named. The way there is part of the head's path.
+      const named = ['X', 'Y', 'Z'].map(c => line.slice(head[0].length).toUpperCase().includes(c));
+      const b = pos && named.some(Boolean) ? pos.map((v, k) => (named[k] ? home[k] : v)) : [...home];
+      if (pos) {
+        const d = Math.hypot(b[0] - pos[0], b[1] - pos[1], b[2] - pos[2]), v = Math.max(0.01, feed / 60);
+        if (d > 1e-9) moves.push({ a: pos, b, extrude: false, type, layer, dt: d / v, e: 0, len: d, v });
+      }
+      pos = b;
+      continue;
+    }
     const isMove = cmd === 'G0' || cmd === 'G00' || cmd === 'G1' || cmd === 'G01', isArc = cmd === 'G2' || cmd === 'G3' || cmd === 'G02' || cmd === 'G03';
     if (cmd === 'G92') {
       WORD.lastIndex = 0;
@@ -116,6 +126,7 @@ export function readGcode(text, { home = [0, 0, 0], filDia = 1.75, eMode = 'fila
 
   const layers = layerTable(moves);
   const stats = measure(moves, layers, filArea, eMode);
+  stats.end = pos ? [...pos] : null;                        // where the file leaves the head
   collectWarnings(warnings, stats, hasLayerMarks, moves.length);
   return { moves, layers, stats, header, slicer, warnings, hasTypes, hasLayerMarks };
 }

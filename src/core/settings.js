@@ -12,7 +12,7 @@ const defaults = {};
 for (const group of Object.values(SCHEMA)) for (const f of group) if (f.k) defaults[f.k] = f.def;
 Object.assign(defaults, PRINTERS[DEFAULT_PRINTER].values, { printerPreset: DEFAULT_PRINTER });
 // View preferences. `printerVisible` replaces `showPrinter`, which was force-saved as false on every load.
-Object.assign(defaults, { printerVisible: true, gcodeExact: false, viewMode: "lines", exportJson: false, zones: [], sliceKind: "standard" });   // sliceKind: which kind of slice the Slice menu shows as chosen
+Object.assign(defaults, { printerVisible: true, gcodeExact: true, showTravel: true, viewMode: "lines", exportJson: false, zones: [], sliceKind: "standard" });   // sliceKind: which kind of slice the Slice menu shows as chosen
 /** The default settings (schema + default printer), untouched by what the user saved. Tests and Reset use it. */
 export const DEFAULTS = Object.freeze(structuredClone({ ...defaults }));
 
@@ -51,6 +51,7 @@ if (S.bottomV3 !== true) {                               // once: old defaults (
 }
 if (S.firstLayerH === 0.7) S.firstLayerH = defaults.firstLayerH;   // old default (a fixed 0.7 mm) -> follows the layer height
 if (S.skirtV2 !== true) { if (S.skirtLoops === 1) S.skirtLoops = defaults.skirtLoops; S.skirtV2 = true; }   // once: the old default (1 loop) -> none
+if (S.exactV2 !== true) { S.gcodeExact = true; S.exactV2 = true; }   // once: the preview now shows the exported G-code by default
 if (S.seamV2 !== true) { if (S.seam === 'rear') S.seam = defaults.seam; S.seamV2 = true; }   // once: the old default (rear) -> random
 if (S.modeV2 !== true) { if (S.mode === "spiral") S.mode = defaults.mode; S.modeV2 = true; }   // once: the default path mode is now layer by layer (standard)
 if (S.layerH === 0.7 && S.lineW === 1.4) { S.layerH = defaults.layerH; S.lineW = defaults.lineW; }   // old defaults (sized for a 1.2 mm nozzle) -> 60 % and 120 % of the default 2 mm nozzle

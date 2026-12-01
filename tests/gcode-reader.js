@@ -46,6 +46,17 @@ G1 Z0.4
 G1 X0 Y10 E0.5
 G1 X0 Y0 E0.5
 `;
+/** An end like the old one that stopped low: a 20 mm lift, no homing. */
+const lowEnd = `G90
+M83
+G28
+G1 X0 Y0 Z1 F3000
+G1 X10 Y0 E1
+G91
+G1 Z20 F600
+G90
+M84
+`;
 const noMarks = `G90
 M82
 G1 X0 Y0 Z0.3 F3000
@@ -134,6 +145,18 @@ test('relative XYZ (G91)', () => {
   const e = r.moves.filter(m => m.extrude);
   return e.length === 2 && near(e[1].b[0], 10) && near(e[1].b[1], 5) ? true : JSON.stringify(e.map(m => m.b));
 });
+test('G28 after printing is part of the head path: a travel move home, where the file ends', () => {
+  const r = readGcode(lowEnd.replace('M84', 'G28\nM84'), { home: [0, 0, 400] }), m = r.moves.at(-1);
+  return !m.extrude && m.a[2] === 21 && String(m.b) === '0,0,400' && String(r.stats.end) === '0,0,400' ? true : JSON.stringify([m.a, m.b, r.stats.end]);
+});
+test('G28 with axes homes only those', () => {
+  const r = readGcode(lowEnd.replace('M84', 'G28 X Y\nM84'), { home: [0, 0, 400] });
+  return String(r.stats.end) === '0,0,21' ? true : String(r.stats.end);
+});
+test('a file that stops low ends low', () => {
+  const r = readGcode(lowEnd, { home: [0, 0, 400] });
+  return String(r.stats.end) === '10,0,21' ? true : String(r.stats.end);
+});
 test('not G-code: no moves, no crash', () => readGcode(junk).moves.length === 0 ? true : 'moves found');
 test('empty file', () => readGcode('').moves.length === 0 ? true : 'moves found');
 test("this slicer's own G-code reads back with its types, layers, clay and path length (layered and spiral)", () => {
@@ -141,6 +164,8 @@ test("this slicer's own G-code reads back with its types, layers, clay and path 
   for (const mode of ['layered', 'spiral']) {
     const { tp, gcode } = sliceModel(pos, { ...structuredClone(DEFAULTS), mode }, { top: 180 });
     const r = readGcode(gcode.text, { home: [0, 0, 400] });
+    if (String(r.stats.end) !== '0,0,400') return `${mode}: the head ends at ${r.stats.end}, not at the top`;
+    if (!(r.moves.at(-1).b[2] === 400 && !r.moves.at(-1).extrude)) return mode + ': the way to the top is not in the moves';
     if (!r.hasTypes || !r.hasLayerMarks) return mode + ': no markers';
     if (r.layers.length !== tp.layers.length) return `${mode}: ${r.layers.length} layers, slicer ${tp.layers.length}`;
     if (!near(r.stats.volume, gcode.stats.volume, 0.02)) return `${mode}: clay ${r.stats.volume.toFixed(0)} vs ${gcode.stats.volume.toFixed(0)}`;

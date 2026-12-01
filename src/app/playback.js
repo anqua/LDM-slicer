@@ -13,7 +13,8 @@ export function createPlayback({ toolpath, printer, panel, setPrinterVisible }) 
     sim.t = t;
     const r = toolpath.simulate(t);
     if (!r) return;
-    if (t >= toolpath.duration) printer.park(); else printer.setHead(...r.pos);
+    // A G-code preview shows the head where the file leaves it, also at the end: a print that finishes low must look low.
+    if (t >= toolpath.duration && !toolpath.exact) printer.park(); else printer.setHead(...r.pos);
     panel.progress(r.t, r.layer);
   }
 

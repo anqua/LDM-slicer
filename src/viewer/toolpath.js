@@ -17,7 +17,8 @@ export function createToolpathView(scene) {
   let lines = null, travels = null, current = null, tip = null;   // the line view: extrusion, travel, current layer, move in progress
   let solid = null;                                              // the Material view, built when first needed
   let tl = null, moves = null, ctx = null;                       // the time line, the moves, { lineW, nozzle } of this slice
-  let mode = 'lines', showTravel = false, machineShown = false, lastT = 0;
+  let mode = 'lines', showTravel = true, machineShown = false, lastT = 0;
+  let exact = false;                                             // the moves come from G-code: the whole path of the head
 
   function clear() {
     for (const o of [lines, travels, current, tip]) if (o) { o.geometry.dispose(); o.material.dispose(); group.remove(o); }
@@ -101,18 +102,24 @@ export function createToolpathView(scene) {
   return {
     clear, simulate,
     /** The preview from the slicer's own paths. */
-    set(tp, o) { build(movesFromToolpaths(tp, o), tp.layers.length, { lineW: o.lineW, nozzle: o.nozzle }); },
+    set(tp, o) { build(movesFromToolpaths(tp, o), tp.layers.length, { lineW: o.lineW, nozzle: o.nozzle }); exact = false; },
     /** The preview from moves read from any G-code file (gcode-moves.js). colorBy: 'type' or 'speed'. */
-    setMoves(list, nLayers, ctx, colorBy) { build(list, nLayers, ctx, colorBy); },
+    setMoves(list, nLayers, ctx, colorBy) { build(list, nLayers, ctx, colorBy); exact = true; },
     /** The preview from the exported G-code text itself (exact). */
-    setFromGcode(text, nLayers, home, o) { build(movesFromGcode(text, home, o), nLayers, { lineW: o.lineW, nozzle: o.nozzle }); },
+    setFromGcode(text, nLayers, home, o) { build(movesFromGcode(text, home, o), nLayers, { lineW: o.lineW, nozzle: o.nozzle }); exact = true; },
+    get exact() { return exact; },
     /** "lines": the toolpath only. "solid": the beads with their real width and height, and the nozzle. */
     setMode(m) { mode = m === 'solid' ? 'solid' : 'lines'; if (lines) { applyMode(); simulate(lastT); } },
     setShowTravel(v) { showTravel = v; if (travels) travels.visible = v; },
     /** The printer model is shown: it carries the nozzle, so the marker is hidden. */
     setMachineShown(v) { machineShown = v; if (solid) { applyMode(); simulate(lastT); } },
-    /** Box (THREE.Box3) around the printed path, or null when there is none. */
-    bounds() { return lines ? new THREE.Box3().setFromObject(lines) : null; },
+    /** Box (THREE.Box3) around the paths on show (printed, and travel when it is switched on), or null without a slice. */
+    bounds() {
+      if (!lines) return null;
+      const box = new THREE.Box3().setFromObject(lines);
+      if (showTravel) box.union(new THREE.Box3().setFromObject(travels));
+      return box;
+    },
     get mode() { return mode; },
     get active() { return !!lines; },
     get duration() { return tl ? tl.duration : 0; },
